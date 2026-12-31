@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>Underground</title><style>:root{color-scheme:dark;font:16px system-ui;background:#101211;color:#d5d8d2}body{display:grid;min-height:100vh;min-height:100dvh;margin:0;place-items:center;padding:24px;box-sizing:border-box}main{max-width:30em}h1{font-size:clamp(24px,6vw,36px);letter-spacing:.03em}p{line-height:1.55;color:#a3aba4}button{font:inherit;background:#242926;color:#d5d8d2;padding:12px 18px;border:1px solid #494f49;border-radius:2px;min-height:48px}</style></head>
+<body><main><h1>UNDERGROUND</h1><p id="status" role="status">Открываем игру…</p><button id="retry" type="button" hidden>Повторить</button></main>
+<noscript>Для запуска игры включите JavaScript.</noscript><script type="module">
+const status=document.querySelector('#status'),retry=document.querySelector('#retry');
+retry.addEventListener('click',()=>location.reload());
+// The URL can be completed in the same tab without a new page navigation. This
+// listener lives only in the loader document; document.open removes it on success.
+addEventListener('hashchange',()=>location.reload());
+const fail=(text,canRetry=false)=>{status.textContent=text;retry.hidden=!canRetry};
+async function start(){
+ const encoded=location.hash.slice(1);
+ if(!/^[A-Za-z0-9_-]{43}$/.test(encoded)){fail('Для игры откройте ссылку целиком, вместе с ключом доступа.');return}
+ if(!globalThis.crypto?.subtle){fail('Не удалось открыть защищённую игру. Используйте современный браузер по HTTPS.');return}
+ const raw=Uint8Array.from(atob(encoded.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+ let encrypted;
+ try{const response=await fetch('./game.bin',{cache:'no-cache'});if(!response.ok)throw Error('HTTP '+response.status);encrypted=new Uint8Array(await response.arrayBuffer());if(encrypted.length<29)throw Error('Invalid size');}
+ catch(e){fail('Не удалось загрузить игру. Проверьте соединение и повторите.',true);return}
+ let game;
+ try{const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},key,encrypted.slice(12));game=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(plain));if(typeof game.html!=='string'||typeof game.css!=='string'||typeof game.js!=='string')throw Error('Invalid content');}
+ catch(e){fail('Ссылка не подходит к этой версии игры. Откройте полную актуальную ссылку.');return}
+ // The authenticated bundle contains only the game's HTML, stylesheet and browser JS.
+ // Blob URLs prevent HTML parser quirks from interpreting embedded source as markup.
+ const css=URL.createObjectURL(new Blob([game.css],{type:'text/css'}));
+ const js=URL.createObjectURL(new Blob([game.js],{type:'text/javascript'}));
+ const html=game.html.replace('<style id="underground-style"></style>','<link rel="stylesheet" href="'+css+'">').replace('<script type="module" id="underground-script"><\/script>','<script type="module" src="'+js+'"><\/script>');
+ document.open();document.write(html);document.close();
+}
+start().catch(()=>fail('Не удалось открыть игру. Повторите попытку.',true));
+</script></body></html>
